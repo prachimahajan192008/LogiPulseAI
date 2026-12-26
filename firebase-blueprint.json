@@ -1,0 +1,202 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated LOGIPULSE AI operator profile without sensitive email PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "roleTitle": {
+          "type": "string",
+          "enum": ["Operations Director", "Dispatch Lead", "Fleet Analyst"]
+        },
+        "preferredHub": {
+          "type": "string",
+          "enum": ["PNQ-CHK-01", "PNQ-TLG-02", "PNQ-RNJ-03"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "roleTitle", "preferredHub", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Split-collection isolated PII document storing the operator's verified email and sign-in metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "WorkspaceSettings": {
+      "title": "WorkspaceSettings",
+      "description": "Persisted LOGIPULSE AI command center preferences for an authenticated operator.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "distanceUnit": {
+          "type": "string",
+          "enum": ["km", "mi"]
+        },
+        "timeFormat": {
+          "type": "string",
+          "enum": ["24h", "12h"]
+        },
+        "defaultMapStyle": {
+          "type": "string",
+          "enum": ["dark", "clean", "satellite"]
+        },
+        "simulationSpeed": {
+          "type": "number",
+          "enum": [1, 2, 4]
+        },
+        "autoLiveFeed": {
+          "type": "boolean"
+        },
+        "delayAlertThresholdMin": {
+          "type": "number"
+        },
+        "lowStockAlertDays": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "distanceUnit",
+        "timeFormat",
+        "defaultMapStyle",
+        "simulationSpeed",
+        "autoLiveFeed",
+        "delayAlertThresholdMin",
+        "lowStockAlertDays",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OperationRecord": {
+      "title": "OperationRecord",
+      "description": "Audit log of authenticated operator actions (mitigations, restock orders, route optimizations).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["mitigation", "restock", "route_optimization"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "entityRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "completed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "kind",
+        "title",
+        "summary",
+        "entityRef",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-scoped operator profile document (non-PII operational metadata)."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Split-collection isolated PII document ('account') storing verified operator email."
+    },
+    "/users/{userId}/workspace/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceSettings" },
+      "description": "Operator workspace preferences document ('settings') synchronized across sessions."
+    },
+    "/users/{userId}/operations/{operationId}": {
+      "schema": { "$ref": "#/entities/OperationRecord" },
+      "description": "Persisted operational audit trail for route optimizations, restocks, and alert mitigations."
+    }
+  }
+}

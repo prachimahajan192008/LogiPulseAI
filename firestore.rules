@@ -1,0 +1,306 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Phase 4: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser()
+        && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function hasValidParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    // --- Validation Blueprints (Synchronized verbatim with firebase-blueprint.json) ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'roleTitle', 'preferredHub', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'roleTitle', 'preferredHub', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 100
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.roleTitle is string
+        && data.roleTitle in ['Operations Director', 'Dispatch Lead', 'Fleet Analyst']
+        && data.preferredHub is string
+        && data.preferredHub in ['PNQ-CHK-01', 'PNQ-TLG-02', 'PNQ-RNJ-03']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceSettings(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'distanceUnit',
+          'timeFormat',
+          'defaultMapStyle',
+          'simulationSpeed',
+          'autoLiveFeed',
+          'delayAlertThresholdMin',
+          'lowStockAlertDays',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'distanceUnit',
+          'timeFormat',
+          'defaultMapStyle',
+          'simulationSpeed',
+          'autoLiveFeed',
+          'delayAlertThresholdMin',
+          'lowStockAlertDays',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.distanceUnit is string
+        && data.distanceUnit in ['km', 'mi']
+        && data.timeFormat is string
+        && data.timeFormat in ['24h', '12h']
+        && data.defaultMapStyle is string
+        && data.defaultMapStyle in ['dark', 'clean', 'satellite']
+        && data.simulationSpeed is number
+        && data.simulationSpeed in [1, 2, 4]
+        && data.autoLiveFeed is bool
+        && data.delayAlertThresholdMin is number
+        && data.delayAlertThresholdMin >= 5
+        && data.delayAlertThresholdMin <= 120
+        && data.lowStockAlertDays is number
+        && data.lowStockAlertDays >= 1
+        && data.lowStockAlertDays <= 30
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOperationRecord(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'kind',
+          'title',
+          'summary',
+          'entityRef',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'kind',
+          'title',
+          'summary',
+          'entityRef',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.kind is string
+        && data.kind in ['mitigation', 'restock', 'route_optimization']
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 400
+        && data.entityRef is string
+        && data.entityRef.size() >= 1
+        && data.entityRef.size() <= 64
+        && data.entityRef.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.status is string
+        && data.status in ['active', 'completed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update Profile Metadata
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'roleTitle', 'preferredHub', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      // --- Split-Collection PII: /users/{userId}/private/{docId} ---
+      match /private/{docId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && docId == 'account';
+        allow list: if false;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && docId == 'account'
+          && isValidUserPrivateInfo(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && docId == 'account'
+          && isValidUserPrivateInfo(incoming())
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId)
+          && (
+            // Action: Sync Verified Email
+            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && docId == 'account'
+          && hasValidParentUser(userId);
+      }
+
+      // --- Subcollection: /users/{userId}/workspace/{docId} ---
+      match /workspace/{docId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && docId == 'settings'
+          && hasValidParentUser(userId);
+        allow list: if false;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && docId == 'settings'
+          && isValidWorkspaceSettings(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && docId == 'settings'
+          && isValidWorkspaceSettings(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId)
+          && (
+            // Action: Update Preferences
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'distanceUnit',
+              'timeFormat',
+              'defaultMapStyle',
+              'simulationSpeed',
+              'autoLiveFeed',
+              'delayAlertThresholdMin',
+              'lowStockAlertDays',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && docId == 'settings'
+          && hasValidParentUser(userId);
+      }
+
+      // --- Subcollection: /users/{userId}/operations/{operationId} ---
+      match /operations/{operationId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(operationId)
+          && resource.data.ownerId == request.auth.uid
+          && hasValidParentUser(userId);
+
+        allow list: if isVerifiedOwner(userId)
+          && resource.data.ownerId == request.auth.uid
+          && hasValidParentUser(userId);
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(operationId)
+          && isValidOperationRecord(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(operationId)
+          && isValidOperationRecord(incoming())
+          && existing().status != 'completed'
+          && incoming().ownerId == existing().ownerId
+          && incoming().kind == existing().kind
+          && incoming().entityRef == existing().entityRef
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId)
+          && (
+            // Action: Complete Operation
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(operationId)
+          && existing().ownerId == request.auth.uid
+          && hasValidParentUser(userId);
+      }
+    }
+  }
+}

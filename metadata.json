@@ -1,0 +1,6 @@
+{
+  "name": "LOGIPULSE AI",
+  "description": "The Intelligence Behind Every Delivery. Futuristic logistics command center for route optimization, shipment tracking, ETA prediction, demand forecasting, and supply-chain intelligence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
